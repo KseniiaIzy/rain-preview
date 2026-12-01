@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#0a0a0b">
+<title>RAIN — приватний перегляд</title>
+<style>
+:root{--ink:#0a0a0b;--paper:#efe8d6;--verm:#ff4a1c;--muted:#b9b3a4;--line:rgba(239,232,214,.22)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:radial-gradient(70% 60% at 80% 20%,#241633 0,transparent 70%),var(--ink);color:var(--paper);font:400 1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;place-items:center;padding:20px}
+.card{width:min(460px,100%);border:2px solid var(--paper);padding:clamp(22px,5vw,38px);background:rgba(10,10,11,.86);box-shadow:8px 8px 0 var(--verm)}
+.logo{font:700 3rem/1 "Oswald","Arial Narrow",Impact,sans-serif;letter-spacing:.04em}
+.logo i{color:var(--verm);font-style:normal;font-size:.5em;vertical-align:top}
+.tag{font:600 .74rem ui-monospace,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--verm);margin:14px 0 8px}
+p{color:var(--muted);font-size:.95rem;margin-bottom:18px}
+label{display:block;font:600 .72rem ui-monospace,Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+input{width:100%;background:#000;border:2px solid var(--line);color:var(--paper);font:600 1.15rem ui-monospace,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;padding:14px;outline:none}
+input:focus{border-color:var(--verm)}
+button{margin-top:14px;width:100%;background:var(--verm);color:#fff;border:2px solid var(--verm);box-shadow:5px 5px 0 var(--paper);font:700 .9rem ui-monospace,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;padding:16px;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+.bar{height:4px;background:var(--line);margin-top:16px;overflow:hidden;display:none}.bar i{display:block;height:100%;width:0;background:var(--verm);transition:width .2s}
+#st{margin-top:12px;min-height:1.4em;font:600 .78rem ui-monospace,Consolas,monospace;letter-spacing:.04em;color:var(--muted)}
+#st.err{color:#ff8a6a}
+.en{margin-top:18px;font-size:.78rem;color:#8d887b}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="logo">RAIN<i>®</i></div>
+  <div class="tag" id="tag">Приватний перегляд</div>
+  <p id="lead">Це закрита сторінка. Введіть ключ доступу, який вам надіслали.</p>
+  <form id="f" autocomplete="off">
+    <label for="k" id="lab">Ключ доступу</label>
+    <input id="k" name="k" type="text" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" required>
+    <button id="go" type="submit">Відкрити</button>
+  </form>
+  <div class="bar" id="bar"><i id="bi"></i></div>
+  <div id="st" role="status" aria-live="polite"></div>
+  <div class="en">Private preview · enter your access key. · Needs a modern browser with cookies/storage enabled.</div>
+</main>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const norm = s => s.toUpperCase().replace(/[\s-]/g, '');
+const MIME = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', glb: 'model/gltf-binary', webp: 'image/webp', svg: 'image/svg+xml', txt: 'text/plain' };
+const CACHE = 'rain-v1';
+let blob = null;
+const st = (m, err) => { $('st').textContent = m; $('st').className = err ? 'err' : ''; };
+const bar = p => { $('bar').style.display = 'block'; $('bi').style.width = Math.round(p * 100) + '%'; };
+
+// при входе на замок — закрыть ранее открытый сеанс
+if ('caches' in self) caches.delete(CACHE).catch(() => {});
+
+async function download() {
+  if (blob) return blob;
+  const r = await fetch('site.enc', { cache: 'no-store' }); if (!r.ok) throw new Error('Не вдалося завантажити сайт (' + r.status + ')');
+  const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) bar(Math.min(0.8, got / total * 0.8)); }
+  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+  return (blob = buf);
+}
+
+async function unlock(key) {
+  if (!(window.crypto && crypto.subtle && 'serviceWorker' in navigator && 'DecompressionStream' in window && 'caches' in self)) throw new Error('Потрібен сучасний браузер (Chrome, Edge, Safari 16.4+, Firefox) з дозволеним сховищем.');
+  st('Завантаження…'); const buf = await download();
+  st('Перевірка ключа…'); bar(0.85);
+  const salt = buf.slice(0, 16), iv = buf.slice(16, 28), ct = buf.slice(28);
+  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(norm(key)), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  let plain; try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k, ct); } catch (e) { const er = new Error('Невірний ключ доступу'); er.bad = true; throw er; }
+  st('Розпакування…'); bar(0.92);
+  const out = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const dv = new DataView(out), hl = dv.getUint32(0, true), header = JSON.parse(new TextDecoder().decode(new Uint8Array(out, 4, hl)));
+  let off = 4 + hl; const cache = await caches.open(CACHE);
+  for (const f of header) {
+    const ext = f.p.split('.').pop().toLowerCase();
+    await cache.put(new Request(new URL('app/' + f.p, location.href)), new Response(new Uint8Array(out, off, f.s).slice(), { headers: { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' } }));
+    off += f.s;
+  }
+  st('Відкриваємо…'); bar(0.97);
+  await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready; bar(1);
+  location.href = 'app/index.html';
+}
+
+async function run(key) {
+  $('go').disabled = true;
+  try { await unlock(key); }
+  catch (e) { st(e.message || String(e), true); $('go').disabled = false; $('bar').style.display = 'none'; if (e.bad) { $('k').select(); } }
+}
+$('f').addEventListener('submit', e => { e.preventDefault(); run($('k').value); });
+// ссылка вида …/#k=КЛЮЧ открывает сразу; ключ тут же убирается из адресной строки
+const m = location.hash.match(/k=([A-Za-z0-9-]+)/);
+if (m) { history.replaceState(null, '', location.pathname + location.search); $('k').value = m[1]; run(m[1]); }
+})();
+</script>
+</body>
+</html>
